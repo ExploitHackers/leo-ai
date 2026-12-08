@@ -20,7 +20,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-
+from fastapi.middleware.cors import CORSMiddleware
 from config import CONFIG, UPSTREAM_HEADERS_TPL
 import brave_auth
 
@@ -66,19 +66,34 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Leo-OpenAI bridge", lifespan=lifespan)
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For testing; restrict to your frontend domain later
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 # Brave-capable model list; extend as Brave ships more.
 MODELS = [
     "automatic", "qwen-14b-instruct", "glm-4-7-flash", "bedrock-openai.gpt-5.6-luna", "claude-3-haiku",
 ]
 
-
 @app.middleware("http")
 async def check_local_key(request: Request, call_next):
+    # Browser CORS preflight requests do not carry the actual API key.
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
     expected = CONFIG.get("local_api_key")
+
     if expected and request.url.path.startswith("/v1/"):
         if request.headers.get("authorization") != f"Bearer {expected}":
-            return error_response("invalid API key", 401, "invalid_request_error")
+            return error_response(
+                "invalid API key",
+                401,
+                "invalid_request_error",
+            )
+
     return await call_next(request)
 
 
